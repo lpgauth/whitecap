@@ -18,6 +18,8 @@ features_test_() ->
                 fun large_body/0},
             {"A huge Content-Length does not allocate the body up front",
                 fun huge_content_length/0},
+            {"A handler that raises is answered with 500",
+                fun handler_crash/0},
             {"A slow handler is bounded by handler_timeout (504)",
                 fun handler_timeout/0},
             {"A stalled request is bounded by request_timeout (408)",
@@ -41,10 +43,12 @@ stop(_) ->
     application:unset_env(whitecap, request_timeout).
 
 received_timestamp() ->
+    Before = os:system_time(),
     {ok, Resp} = req(<<"GET /received HTTP/1.1\r\nHost: x\r\n\r\n">>),
+    After = os:system_time(),
     ?assertMatch(<<"HTTP/1.1 200 OK", _/binary>>, Resp),
     Received = binary_to_integer(body_of(Resp)),
-    ?assert(Received > 0).
+    ?assert(Before =< Received andalso Received =< After).
 
 split_body() ->
     {ok, S} = gen_tcp:connect("127.0.0.1", ?PORT,
@@ -91,6 +95,10 @@ huge_content_length() ->
     Grown = erlang:memory(binary) - Before,
     gen_tcp:close(S),
     ?assert(Grown < 10000000).
+
+handler_crash() ->
+    {ok, Resp} = req(<<"GET /crash HTTP/1.1\r\nHost: x\r\n\r\n">>),
+    ?assertMatch(<<"HTTP/1.1 500 Internal Server Error", _/binary>>, Resp).
 
 handler_timeout() ->
     {ok, Resp} = req(<<"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n">>),

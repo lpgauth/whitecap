@@ -28,6 +28,7 @@ e2e_test_() ->
         ]}.
 
 start() ->
+    application:stop(whitecap),
     {ok, _} = application:ensure_all_started(whitecap),
     ok = whitecap:start_listeners(
         #{handler => test_handler, port => ?PORT}, 1),
