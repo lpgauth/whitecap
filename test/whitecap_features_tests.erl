@@ -12,6 +12,10 @@ features_test_() ->
                 fun received_timestamp/0},
             {"A body split across sends is assembled",
                 fun split_body/0},
+            {"A body larger than one read is assembled",
+                fun large_body/0},
+            {"A huge Content-Length does not allocate the body up front",
+                fun huge_content_length/0},
             {"A slow handler is bounded by handler_timeout (504)",
                 fun handler_timeout/0},
             {"A stalled request is bounded by request_timeout (408)",
@@ -51,6 +55,30 @@ split_body() ->
     gen_tcp:close(S),
     ?assertEqual(<<"helloworld">>, body_of(Resp)).
 
+large_body() ->
+    Body = binary:copy(<<"0123456789abcdef">>, 20000),
+    {ok, S} = gen_tcp:connect("127.0.0.1", ?PORT,
+        [binary, {active, false}], 1000),
+    ok = gen_tcp:send(S, [<<"POST /echo HTTP/1.1\r\nHost: x\r\n",
+        "Content-Length: ">>, integer_to_binary(byte_size(Body)),
+        <<"\r\n\r\n">>, Body]),
+    Resp = recv_until(S, <<>>, byte_size(Body)),
+    gen_tcp:close(S),
+    ?assertEqual(Body, body_of(Resp)).
+
+huge_content_length() ->
+    {ok, S} = gen_tcp:connect("127.0.0.1", ?PORT,
+        [binary, {active, false}], 1000),
+    Before = erlang:memory(binary),
+    ok = gen_tcp:send(S, <<"POST /echo HTTP/1.1\r\nHost: x\r\n",
+                           "Content-Length: 1000000000\r\n\r\na">>),
+    timer:sleep(50),
+    ok = gen_tcp:send(S, <<"b">>),
+    timer:sleep(50),
+    Grown = erlang:memory(binary) - Before,
+    gen_tcp:close(S),
+    ?assert(Grown < 10000000).
+
 handler_timeout() ->
     {ok, Resp} = req(<<"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n">>),
     ?assertMatch(<<"HTTP/1.1 504 Gateway Timeout", _/binary>>, Resp).
@@ -73,6 +101,15 @@ req(Bytes) ->
     Resp = gen_tcp:recv(S, 0, 1000),
     gen_tcp:close(S),
     Resp.
+
+recv_until(S, Acc, BodySize) ->
+    case binary:split(Acc, <<"\r\n\r\n">>) of
+        [_Head, Body] when byte_size(Body) >= BodySize ->
+            Acc;
+        _ ->
+            {ok, Data} = gen_tcp:recv(S, 0, 1000),
+            recv_until(S, <<Acc/binary, Data/binary>>, BodySize)
+    end.
 
 body_of(Resp) ->
     [_Head, Body] = binary:split(Resp, <<"\r\n\r\n">>),

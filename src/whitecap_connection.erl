@@ -4,6 +4,7 @@
 -compile(inline).
 -compile({inline_size, 512}).
 
+-define(MAX_RECV_LENGTH, 65536).
 -define(SEND_TIMEOUT, 50).
 
 %% internal
@@ -160,9 +161,11 @@ recv_timeout(_Buffer, _Req, #state {request_timeout = RequestTimeout}) ->
 
 %% With a known Content-Length still outstanding, ask for exactly the
 %% remaining bytes so the body lands in one recv and one concat instead
-%% of repeatedly re-buffering partial reads.
+%% of repeatedly re-buffering partial reads. socket:recv/4 allocates the
+%% whole length before reading and the length comes from the client, so
+%% it is capped.
 recv_length(Buffer, #whitecap_req {state = body, content_length = ContentLength}) ->
-    ContentLength - byte_size(Buffer);
+    min(ContentLength - byte_size(Buffer), ?MAX_RECV_LENGTH);
 recv_length(_Buffer, _Req) ->
     0.
 
