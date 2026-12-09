@@ -4,7 +4,7 @@
 -compile(inline).
 -compile({inline_size, 512}).
 
--define(MAX_RECV_LENGTH, 65536).
+-define(RECV_LIMIT, 262144).
 -define(SEND_TIMEOUT, 50).
 
 %% internal
@@ -163,9 +163,12 @@ recv_timeout(_Buffer, _Req, #state {request_timeout = RequestTimeout}) ->
 %% remaining bytes so the body lands in one recv and one concat instead
 %% of repeatedly re-buffering partial reads. socket:recv/4 allocates the
 %% whole length before reading and the length comes from the client, so
-%% it is capped.
+%% past RECV_LIMIT a read asks for no more than the body bytes already
+%% received: memory follows what was sent, and a large body still takes
+%% only a few reads.
 recv_length(Buffer, #whitecap_req {state = body, content_length = ContentLength}) ->
-    min(ContentLength - byte_size(Buffer), ?MAX_RECV_LENGTH);
+    Received = byte_size(Buffer),
+    min(ContentLength - Received, max(Received, ?RECV_LIMIT));
 recv_length(_Buffer, _Req) ->
     0.
 
