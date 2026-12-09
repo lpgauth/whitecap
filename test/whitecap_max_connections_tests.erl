@@ -1,7 +1,8 @@
 -module(whitecap_max_connections_tests).
 -include_lib("eunit/include/eunit.hrl").
 
--define(PORT, 18997).
+-define(PORT, 18994).
+-define(CRASH_PORT, 18993).
 -define(MAX, 2).
 
 max_connections_test_() ->
@@ -54,8 +55,8 @@ release() ->
 
 release_on_crash() ->
     ok = whitecap:start_listeners(
-        #{handler => bad_handler, port => ?PORT + 1}, 1),
-    {ok, S} = gen_tcp:connect("127.0.0.1", ?PORT + 1,
+        #{handler => bad_handler, port => ?CRASH_PORT}, 1),
+    {ok, S} = gen_tcp:connect("127.0.0.1", ?CRASH_PORT,
         [binary, {active, false}], 1000),
     ok = gen_tcp:send(S, <<"GET / HTTP/1.1\r\nHost: x\r\n\r\n">>),
     ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),

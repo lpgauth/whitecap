@@ -4,7 +4,7 @@
 -compile(inline).
 -compile({inline_size, 512}).
 
--export([handle/2, handle/3, response/2, response/3]).
+-export([handle/2, handle/3, response/2, response/3, response/4]).
 
 -type status()  :: non_neg_integer() | {non_neg_integer(), iodata()}.
 -type header()  :: {iodata(), iodata()}.
@@ -51,20 +51,32 @@ handle(Req, Opts, Timeout) ->
 -spec response(status(), headers()) -> iodata().
 
 response(Status, Headers) ->
-  response(Status, Headers, <<>>).
+    response(Status, Headers, <<>>).
 
 -spec response(status(), headers(), iodata()) -> iodata().
 
-response(204, Headers, Body) ->
-    [<<"HTTP/1.1 204 No Content\r\n">>, format_headers(Headers), <<"\r\n">>, Body];
-
-response({204, _} = Status, Headers, Body) ->
-    [format_status(Status), format_headers(Headers), <<"\r\n">>, Body];
-
 response(Status, Headers, Body) ->
-    ContentLength = integer_to_binary(iolist_size(Body)),
-    Headers2 = [{<<"Content-Length">>, ContentLength} | Headers],
-    [format_status(Status), format_headers(Headers2), <<"\r\n">>, Body].
+    response(Status, Headers, Body, get).
+
+%% 1xx and 204 responses carry neither a body nor Content-Length. A 304,
+%% or any response to HEAD, keeps the Content-Length of the body it
+%% leaves out (RFC 9110, sections 8.6 and 9.3.2).
+-spec response(status(), headers(), iodata(), verb()) -> iodata().
+
+response(Status, Headers, Body, Verb) ->
+    case code(Status) of
+        Code when Code < 200; Code =:= 204 ->
+            [format_status(Status), format_headers(Headers), <<"\r\n">>];
+        Code ->
+            ContentLength = integer_to_binary(iolist_size(Body)),
+            Headers2 = [{<<"Content-Length">>, ContentLength} | Headers],
+            case Verb =:= head orelse Code =:= 304 of
+                true ->
+                    [format_status(Status), format_headers(Headers2), <<"\r\n">>];
+                false ->
+                    [format_status(Status), format_headers(Headers2), <<"\r\n">>, Body]
+            end
+    end.
 
 %% private
 do_handle(Req, #{handler := Handler} = Opts) ->
@@ -76,6 +88,11 @@ do_handle(Req, #{handler := Handler} = Opts) ->
             logger:error("whitecap handler crashed: ~p:~p~n~p", [E, R, ST]),
             {ok, {500, [], <<>>}}
     end.
+
+code({Code, _Reason}) ->
+    Code;
+code(Code) ->
+    Code.
 
 format_headers(Headers) ->
     [format_header(Header) || Header <- Headers].
@@ -96,4 +113,7 @@ format_status(501) -> <<"HTTP/1.1 501 Not Implemented\r\n">>;
 format_status(502) -> <<"HTTP/1.1 502 Bad Gateway\r\n">>;
 format_status(504) -> <<"HTTP/1.1 504 Gateway Timeout\r\n">>;
 format_status({Code, Reason}) ->
-    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" ">>, Reason, <<"\r\n">>].
+    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" ">>, Reason, <<"\r\n">>];
+%% The reason phrase is optional (RFC 9112, section 4).
+format_status(Code) when is_integer(Code) ->
+    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" \r\n">>].

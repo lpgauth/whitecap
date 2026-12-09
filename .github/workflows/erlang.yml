@@ -11,7 +11,7 @@ jobs:
       image: erlang:${{ matrix.erlang }}
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Compile
       run: make compile
     - name: Run xref
@@ -19,7 +19,7 @@ jobs:
     - name: Run eunit
       run: make eunit
     # OTP 27.3 supports {otp, select_read} but its socket specs predate
-    # it, so dialyzer rejects valid code there
+    # it, so dialyzer rejects valid code there (still so on 27.3.4.20)
     - name: Run dialyzer
       if: ${{ matrix.erlang != 27 }}
       run: make dialyzer

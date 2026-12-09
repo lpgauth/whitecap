@@ -2,14 +2,14 @@
 
 High-performance Erlang HTTP/1.1 server.
 
-Whitecap optimizes the hot path of bidder-style traffic: short-lived requests, high concurrency, sub-millisecond targets. It is **not** a fully RFC 7230 conformant server — see [Non-goals](#non-goals).
+Whitecap optimizes the hot path of bidder-style traffic: short-lived requests, high concurrency, sub-millisecond targets. It is **not** a fully RFC 9112 conformant server (see [Non-goals](#non-goals)).
 
 ## Install
 
 ```erlang
 %% rebar.config
 {deps, [
-    {whitecap, "0.1.5"}
+    {whitecap, "0.3.0"}
 ]}.
 ```
 
@@ -27,9 +27,9 @@ handle(_Req, _Opts) ->
 
 The return shape is `{ok, {Status, Headers, Body}}` where:
 
-- `Status` is an integer status code (e.g. `200`) or `{Code, ReasonBinary}` for codes whitecap doesn't know about.
-- `Headers` is a list of `{Key, Value}` iodata pairs. `Content-Length` is added automatically (except for 204).
-- `Body` is iodata.
+- `Status` is an integer status code (e.g. `200`) or `{Code, Reason}` with a reason phrase of your own. A code whitecap has no reason phrase for is sent with an empty one, as in `HTTP/1.1 503 `.
+- `Headers` is a list of `{Key, Value}` iodata pairs. `Content-Length` is added automatically, except on 1xx and 204 responses.
+- `Body` is iodata. It is not sent on 1xx, 204 and 304 responses, nor in answer to `HEAD`; those keep the `Content-Length` of the body they leave out, except 1xx and 204.
 
 The `#whitecap_req{}` record (see `include/whitecap.hrl`) carries a `received` field: `os:system_time()` in native units, stamped when the first byte of the request arrived. A handler with a deadline (e.g. an RTB `tmax`) can compute the time already spent on the wire and shed accordingly:
 
@@ -56,11 +56,11 @@ Set via `sys.config` or `application:set_env/3` before `application:start(whitec
 | Key                 | Default    | Meaning                                         |
 | ------------------- | ---------- | ----------------------------------------------- |
 | `handler_timeout`   | `infinity` | Max handler run time in ms. A finite value runs the handler in a monitored process; a handler that overruns is killed with `exit(kill)` and the request answered with `504`. The kill does not release resources the handler held (pool checkouts, locks), so keep such handlers side-effect-safe. Leave `infinity` (no per-request process) when the handler enforces its own deadline. |
-| `keepalive_timeout` | `infinity` | Idle `gen_tcp:recv` timeout in ms while waiting for the *next* request on a keep-alive connection. |
+| `keepalive_timeout` | `infinity` | Idle wait in ms for the *next* request on a keep-alive connection. When it expires the connection is answered with `408` and closed. |
 | `max_connections`   | `infinity` | Concurrent connections served across all listeners. Once reached, further accepted sockets are closed immediately without a response and `[whitecap, connections, max_connections]` fires. The count is VM-wide, shared by every listener. |
 | `max_keepalive`     | `10000`    | Requests served per connection before close.    |
 | `receive_timeout`   | `infinity` | **Deprecated.** Back-compat default for `keepalive_timeout` and `request_timeout` when they are unset. |
-| `request_timeout`   | `infinity` | `gen_tcp:recv` timeout in ms *once a request has started arriving*. Set finite for slowloris protection without dropping healthy idle keep-alive connections. |
+| `request_timeout`   | `infinity` | Wait in ms for more bytes *once a request has started arriving*, answered with `408` when it expires. Set finite for slowloris protection without dropping healthy idle keep-alive connections. |
 
 ## Telemetry
 
@@ -92,12 +92,12 @@ Events emitted under the `[whitecap, ...]` prefix:
 
 ## Pipelining and backpressure
 
-Each connection worker is a single process serving a per-connection request loop: `gen_tcp:recv` for the request line and headers, an exact-length `recv` for a body with a known `Content-Length`, then per-request dispatch. There is **no concurrent in-flight cap per connection** — whitecap reads, dispatches, and writes one request at a time on the same socket. That is appropriate because:
+Each connection worker is a single process serving a per-connection request loop over the `socket` NIF API: a `recv` for the request line and headers, then for a body with a known `Content-Length`, an exact-length `recv` (up to 256 KiB; larger bodies are read in a few reads that grow with what has arrived), then per-request dispatch. There is **no concurrent in-flight cap per connection**: whitecap reads, dispatches, and writes one request at a time on the same socket. That is appropriate because:
 
 - HTTP/1.1 pipelining is a sequence of requests sharing a socket; clients are expected to wait for response N before reading response N+1. Whitecap matches that contract.
-- All connection-level backpressure comes from the TCP send buffer: if the client stops draining responses, the next `gen_tcp:send` blocks the connection worker, naturally throttling that one socket.
+- Backpressure comes from the TCP send buffer, with a bound: a `send` that cannot complete within 50 ms closes the connection and fires `[whitecap, connections, send_error]`, so a client that stops draining responses cannot hold its worker.
 
-There is no shared in-flight queue across connections (that's what `max_keepalive` and connection count are for). If you need true pipelined parallelism inside one connection, whitecap is the wrong tool — see Non-goals.
+There is no shared in-flight queue across connections (that's what `max_keepalive` and connection count are for). If you need true pipelined parallelism inside one connection, whitecap is the wrong tool (see Non-goals).
 
 Connection count itself is capped by `max_connections`. The acceptor claims a slot before spawning the worker, which releases it when it exits, a crash included. `whitecap:connections/0` returns the current count.
 
@@ -110,8 +110,8 @@ Whitecap intentionally trades HTTP/1.1 conformance for throughput. Clients are e
 - **No HTTP/1.0.** Status lines must end with ` HTTP/1.1`. 1.0 requests get `501 Not Implemented`.
 - **No `Transfer-Encoding: chunked`.** Returns `501`.
 - **Limited verbs.** GET, HEAD, POST, PUT only.
-- **No size limits.** Request lines, header sections, and bodies are not bounded. Run whitecap only with trusted clients or a fronting proxy.
-- **Connection workers run unlinked and own their socket.** Right after `accept`, the acceptor hands the socket to the worker via `gen_tcp:controlling_process/2` and spawns it with `proc_lib:spawn/3` (not `spawn_link`). A worker crash therefore closes only its own socket and cannot take the acceptor — or sibling connections — down with it. Workers use `{active, false}` + synchronous `recv`; don't switch to active mode without revisiting the ownership handoff.
+- **No size limits.** Request lines, header sections, and bodies are not bounded. A read never allocates more than 256 KiB or about twice what the client has already sent, but whatever the client sends is buffered. Run whitecap only with trusted clients or a fronting proxy.
+- **Connection workers run unlinked and own their socket.** Right after `accept`, the acceptor spawns the worker with `proc_lib:spawn/3` (not `spawn_link`) and hands it the socket with the `{otp, controlling_process}` option. A worker crash therefore closes only its own socket and cannot take the acceptor, or sibling connections, down with it. Workers read with `socket:recv/4` and `{otp, select_read}`, which re-arms the read select inside each successful `recv`.
 
 ## Development
 

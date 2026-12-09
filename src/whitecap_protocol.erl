@@ -39,7 +39,6 @@ bin_patterns() ->
 headers(Headers) ->
     parse_headers(Headers, []).
 
-%% public
 -spec request(binary()) ->
     {ok, whitecap_req(), binary()} | error().
 
@@ -106,14 +105,6 @@ request(Data, #whitecap_req {
     {ok, Req, Data}.
 
 %% private
-binary_split_global(Bin, Pattern) ->
-    case binary:split(Bin, Pattern) of
-        [Split, Rest] ->
-            [Split | binary_split_global(Rest, Pattern)];
-        Rest ->
-            Rest
-    end.
-
 content_length([]) ->
     {ok, undefined};
 content_length([<<"Content-Length: ", Rest/binary>> | _T]) ->
@@ -184,12 +175,16 @@ parse_verb_path(<<"HEAD ", Path/binary>>) ->
 parse_verb_path(_verb_path) ->
     {error, unsupported_feature}.
 
+%% The status line's CRLF is already consumed, so a request without
+%% headers starts with the blank line's CRLF and has no CRLFCRLF.
+split_headers(<<"\r\n", Rest/binary>>, _BinPatterns) ->
+    {undefined, [], Rest};
 split_headers(Data, #bin_patterns {rn = Rn, rnrn = RnRn}) ->
     case binary:split(Data, RnRn) of
         [Data] ->
             {error, not_enough_data};
         [Headers, Rest] ->
-            Headers2 = binary_split_global(Headers, Rn),
+            Headers2 = binary:split(Headers, Rn, [global]),
             case content_length(Headers2) of
                 {ok, ContentLength} ->
                     {ContentLength, Headers2, Rest};

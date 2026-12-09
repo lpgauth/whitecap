@@ -1,5 +1,6 @@
 -module(whitecap).
--include("whitecap.hrl").
+
+-define(CHILD(Name, Opts, Mod), {Name, {Mod, start_link, [Name, Opts]}, permanent, 5000, worker, [Mod]}).
 
 -export([
     connections/0,

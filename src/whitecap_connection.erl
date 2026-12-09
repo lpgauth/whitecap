@@ -4,6 +4,7 @@
 -compile(inline).
 -compile({inline_size, 512}).
 
+-define(RECV_LIMIT, 262144).
 -define(SEND_TIMEOUT, 50).
 
 %% internal
@@ -84,20 +85,20 @@ parse_requests(Data, Req, Received, #state {
     } = State, N, Opts) ->
 
     case whitecap_protocol:request(Data, Req, BinPatterns) of
-        {ok, #whitecap_req {state = done} = Req2, Rest} ->
+        {ok, #whitecap_req {state = done, verb = Verb} = Req2, Rest} ->
             Req3 = Req2#whitecap_req {received = Received},
             {ok, {Status, Headers, Body}} =
                 whitecap_handler:handle(Req3, Opts, HandlerTimeout),
             case N + 1 >= MaxKeepAlive of
                 true ->
                     Headers2 = force_connection_close(Headers),
-                    Response = whitecap_handler:response(Status, Headers2, Body),
+                    Response = whitecap_handler:response(Status, Headers2, Body, Verb),
                     send(Socket, Response),
                     close(Socket, N + 1, Timestamp),
                     telemetry:execute([whitecap, connections, max_keepalive], #{}),
                     ok;
                 false ->
-                    Response = whitecap_handler:response(Status, Headers, Body),
+                    Response = whitecap_handler:response(Status, Headers, Body, Verb),
                     case send(Socket, Response) of
                         ok ->
                             parse_requests(Rest, undefined, Received, State, N + 1, Opts);
@@ -111,11 +112,11 @@ parse_requests(Data, Req, Received, #state {
         {error, not_enough_data} ->
             recv_loop(Data, Req, Received, State, N, Opts);
         {error, bad_request} ->
-            send(Socket, whitecap_handler:response(400, [{"Connection", "close"}])),
+            send(Socket, whitecap_handler:response(400, [{<<"Connection">>, <<"close">>}])),
             close(Socket, N, Timestamp),
             ok;
         {error, _Reason} ->
-            send(Socket, whitecap_handler:response(501, [{"Connection", "close"}])),
+            send(Socket, whitecap_handler:response(501, [{<<"Connection">>, <<"close">>}])),
             close(Socket, N, Timestamp),
             ok
     end.
@@ -160,9 +161,14 @@ recv_timeout(_Buffer, _Req, #state {request_timeout = RequestTimeout}) ->
 
 %% With a known Content-Length still outstanding, ask for exactly the
 %% remaining bytes so the body lands in one recv and one concat instead
-%% of repeatedly re-buffering partial reads.
+%% of repeatedly re-buffering partial reads. socket:recv/4 allocates the
+%% whole length before reading and the length comes from the client, so
+%% past RECV_LIMIT a read asks for no more than the body bytes already
+%% received: memory follows what was sent, and a large body still takes
+%% only a few reads.
 recv_length(Buffer, #whitecap_req {state = body, content_length = ContentLength}) ->
-    ContentLength - byte_size(Buffer);
+    Received = byte_size(Buffer),
+    min(ContentLength - Received, max(Received, ?RECV_LIMIT));
 recv_length(_Buffer, _Req) ->
     0.
 
@@ -186,7 +192,7 @@ recv_loop(Buffer, Req, Received, #state {
             close(Socket, N, Timestamp),
             ok
     after Timeout ->
-        send(Socket, whitecap_handler:response(408, [{"Connection", "close"}])),
+        send(Socket, whitecap_handler:response(408, [{<<"Connection">>, <<"close">>}])),
         telemetry:execute([whitecap, connections, timeout], #{}),
         close(Socket, N, Timestamp),
         ok

@@ -1,5 +1,6 @@
 -module(whitecap_app).
--include("whitecap.hrl").
+
+-define(APP, whitecap).
 
 -export([
     start/0,
@@ -14,7 +15,7 @@
 
 %% public
 -spec start() ->
-    {ok, [atom()]}.
+    {ok, [atom()]} | {error, term()}.
 
 start() ->
     application:ensure_all_started(?APP).
