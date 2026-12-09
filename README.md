@@ -27,7 +27,7 @@ handle(_Req, _Opts) ->
 
 The return shape is `{ok, {Status, Headers, Body}}` where:
 
-- `Status` is an integer status code (e.g. `200`) or `{Code, ReasonBinary}` for codes whitecap doesn't know about.
+- `Status` is an integer status code (e.g. `200`) or `{Code, Reason}` with a reason phrase of your own. A code whitecap has no reason phrase for is sent with an empty one, as in `HTTP/1.1 503 `.
 - `Headers` is a list of `{Key, Value}` iodata pairs. `Content-Length` is added automatically (except for 204).
 - `Body` is iodata.
 

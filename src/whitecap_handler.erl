@@ -96,4 +96,7 @@ format_status(501) -> <<"HTTP/1.1 501 Not Implemented\r\n">>;
 format_status(502) -> <<"HTTP/1.1 502 Bad Gateway\r\n">>;
 format_status(504) -> <<"HTTP/1.1 504 Gateway Timeout\r\n">>;
 format_status({Code, Reason}) ->
-    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" ">>, Reason, <<"\r\n">>].
+    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" ">>, Reason, <<"\r\n">>];
+%% The reason phrase is optional (RFC 9112, section 4).
+format_status(Code) when is_integer(Code) ->
+    [<<"HTTP/1.1 ">>, integer_to_binary(Code), <<" \r\n">>].
