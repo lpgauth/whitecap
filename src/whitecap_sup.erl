@@ -1,5 +1,4 @@
 -module(whitecap_sup).
--include("whitecap.hrl").
 
 -export([
     start_link/0

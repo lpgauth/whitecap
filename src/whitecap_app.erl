@@ -1,5 +1,6 @@
 -module(whitecap_app).
--include("whitecap.hrl").
+
+-define(APP, whitecap).
 
 -export([
     start/0,

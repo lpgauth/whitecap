@@ -1,4 +1,8 @@
 -module(whitecap_protocol_tests).
+
+%% The public header must not define macros that clash with a user's.
+-define(APP, whitecap_protocol_tests).
+-define(CHILD, child).
 -include_lib("whitecap/include/whitecap.hrl").
 -include_lib("eunit/include/eunit.hrl").
 
