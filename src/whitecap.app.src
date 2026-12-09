@@ -6,6 +6,6 @@
   {links, [{"GitHub", "https://github.com/lpgauth/whitecap"}]},
   {maintainers, ["Louis-Philippe Gauthier"]},
   {mod, {whitecap_app, []}},
-  {registered, []},
+  {registered, [whitecap_sup]},
   {vsn, "0.2.0"}
 ]}.

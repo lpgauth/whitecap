@@ -112,11 +112,11 @@ parse_requests(Data, Req, Received, #state {
         {error, not_enough_data} ->
             recv_loop(Data, Req, Received, State, N, Opts);
         {error, bad_request} ->
-            send(Socket, whitecap_handler:response(400, [{"Connection", "close"}])),
+            send(Socket, whitecap_handler:response(400, [{<<"Connection">>, <<"close">>}])),
             close(Socket, N, Timestamp),
             ok;
         {error, _Reason} ->
-            send(Socket, whitecap_handler:response(501, [{"Connection", "close"}])),
+            send(Socket, whitecap_handler:response(501, [{<<"Connection">>, <<"close">>}])),
             close(Socket, N, Timestamp),
             ok
     end.
@@ -192,7 +192,7 @@ recv_loop(Buffer, Req, Received, #state {
             close(Socket, N, Timestamp),
             ok
     after Timeout ->
-        send(Socket, whitecap_handler:response(408, [{"Connection", "close"}])),
+        send(Socket, whitecap_handler:response(408, [{<<"Connection">>, <<"close">>}])),
         telemetry:execute([whitecap, connections, timeout], #{}),
         close(Socket, N, Timestamp),
         ok
