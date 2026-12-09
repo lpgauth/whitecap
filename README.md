@@ -28,8 +28,8 @@ handle(_Req, _Opts) ->
 The return shape is `{ok, {Status, Headers, Body}}` where:
 
 - `Status` is an integer status code (e.g. `200`) or `{Code, Reason}` with a reason phrase of your own. A code whitecap has no reason phrase for is sent with an empty one, as in `HTTP/1.1 503 `.
-- `Headers` is a list of `{Key, Value}` iodata pairs. `Content-Length` is added automatically (except for 204).
-- `Body` is iodata.
+- `Headers` is a list of `{Key, Value}` iodata pairs. `Content-Length` is added automatically, except on 1xx and 204 responses.
+- `Body` is iodata. It is not sent on 1xx, 204 and 304 responses, nor in answer to `HEAD`; those keep the `Content-Length` of the body they leave out, except 1xx and 204.
 
 The `#whitecap_req{}` record (see `include/whitecap.hrl`) carries a `received` field: `os:system_time()` in native units, stamped when the first byte of the request arrived. A handler with a deadline (e.g. an RTB `tmax`) can compute the time already spent on the wire and shed accordingly:
 

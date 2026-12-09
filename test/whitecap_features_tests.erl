@@ -12,6 +12,8 @@ features_test_() ->
                 fun received_timestamp/0},
             {"A body split across sends is assembled",
                 fun split_body/0},
+            {"HEAD answers without the body, then the next request",
+                fun head_then_get/0},
             {"A body larger than one read is assembled",
                 fun large_body/0},
             {"A huge Content-Length does not allocate the body up front",
@@ -54,6 +56,17 @@ split_body() ->
     {ok, Resp} = gen_tcp:recv(S, 0, 1000),
     gen_tcp:close(S),
     ?assertEqual(<<"helloworld">>, body_of(Resp)).
+
+head_then_get() ->
+    {ok, S} = gen_tcp:connect("127.0.0.1", ?PORT,
+        [binary, {active, false}], 1000),
+    ok = gen_tcp:send(S, <<"HEAD /hello HTTP/1.1\r\nHost: x\r\n\r\n",
+                           "GET /hello HTTP/1.1\r\nHost: x\r\n\r\n">>),
+    Head = <<"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n">>,
+    Expected = <<Head/binary, Head/binary, "hello">>,
+    ?assertEqual({ok, Expected}, gen_tcp:recv(S, byte_size(Expected), 1000)),
+    ?assertEqual({error, timeout}, gen_tcp:recv(S, 0, 100)),
+    gen_tcp:close(S).
 
 large_body() ->
     Body = binary:copy(<<"0123456789abcdef">>, 20000),

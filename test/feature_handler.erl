@@ -8,6 +8,8 @@ handle(#whitecap_req {path = <<"/slow">>}, _Opts) ->
     {ok, {200, [], <<"slow">>}};
 handle(#whitecap_req {path = <<"/received">>, received = Received}, _Opts) ->
     {ok, {200, [], integer_to_binary(Received)}};
+handle(#whitecap_req {path = <<"/hello">>}, _Opts) ->
+    {ok, {200, [], <<"hello">>}};
 handle(#whitecap_req {path = <<"/echo">>, body = Body}, _Opts) ->
     {ok, {200, [], Body}};
 handle(_Req, _Opts) ->

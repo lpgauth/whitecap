@@ -85,20 +85,20 @@ parse_requests(Data, Req, Received, #state {
     } = State, N, Opts) ->
 
     case whitecap_protocol:request(Data, Req, BinPatterns) of
-        {ok, #whitecap_req {state = done} = Req2, Rest} ->
+        {ok, #whitecap_req {state = done, verb = Verb} = Req2, Rest} ->
             Req3 = Req2#whitecap_req {received = Received},
             {ok, {Status, Headers, Body}} =
                 whitecap_handler:handle(Req3, Opts, HandlerTimeout),
             case N + 1 >= MaxKeepAlive of
                 true ->
                     Headers2 = force_connection_close(Headers),
-                    Response = whitecap_handler:response(Status, Headers2, Body),
+                    Response = whitecap_handler:response(Status, Headers2, Body, Verb),
                     send(Socket, Response),
                     close(Socket, N + 1, Timestamp),
                     telemetry:execute([whitecap, connections, max_keepalive], #{}),
                     ok;
                 false ->
-                    Response = whitecap_handler:response(Status, Headers, Body),
+                    Response = whitecap_handler:response(Status, Headers, Body, Verb),
                     case send(Socket, Response) of
                         ok ->
                             parse_requests(Rest, undefined, Received, State, N + 1, Opts);
