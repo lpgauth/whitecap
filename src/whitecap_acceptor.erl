@@ -3,6 +3,8 @@
 -compile(inline).
 -compile({inline_size, 512}).
 
+-define(ACCEPT_BACKOFF, 100).
+
 %% internal
 -export([
     init/3,
@@ -78,8 +80,18 @@ loop(LSocket, Opts, Connections, MaxConnections) ->
             logger:warning("whitecap accept error: ~p", [Reason]),
             telemetry:execute([whitecap, connections, accept_error],
                 #{}, #{reason => Reason}),
+            backoff(Reason),
             loop(LSocket, Opts, Connections, MaxConnections)
     end.
+
+%% Out of descriptors or memory, accept fails at once until something
+%% is freed, so retrying straight away spins the acceptor and floods
+%% the log.
+backoff(Reason) when Reason =:= emfile; Reason =:= enfile;
+                     Reason =:= enobufs; Reason =:= enomem ->
+    timer:sleep(?ACCEPT_BACKOFF);
+backoff(_Reason) ->
+    ok.
 
 %% Rejections close without a response: a send from the accept loop would
 %% stall every pending accept behind one slow client.
