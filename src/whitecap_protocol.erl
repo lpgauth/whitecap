@@ -184,6 +184,10 @@ parse_verb_path(<<"HEAD ", Path/binary>>) ->
 parse_verb_path(_verb_path) ->
     {error, unsupported_feature}.
 
+%% The status line's CRLF is already consumed, so a request without
+%% headers starts with the blank line's CRLF and has no CRLFCRLF.
+split_headers(<<"\r\n", Rest/binary>>, _BinPatterns) ->
+    {undefined, [], Rest};
 split_headers(Data, #bin_patterns {rn = Rn, rnrn = RnRn}) ->
     case binary:split(Data, RnRn) of
         [Data] ->

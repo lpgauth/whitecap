@@ -56,6 +56,23 @@ pipelined_test() ->
     ?assertMatch(#whitecap_req {verb = get, path = <<"/b">>}, Req2),
     ?assertEqual(<<>>, Rest2).
 
+no_headers_test() ->
+    ?assertEqual({ok, #whitecap_req {state = done, verb = get,
+        path = <<"/">>, headers = []}, <<>>},
+        whitecap_protocol:request(<<"GET / HTTP/1.1\r\n\r\n">>)).
+
+no_headers_pipelined_test() ->
+    Two = <<"GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\n">>,
+    {ok, Req1, Rest1} = whitecap_protocol:request(Two),
+    ?assertMatch(#whitecap_req {path = <<"/a">>, headers = []}, Req1),
+    {ok, Req2, <<>>} = whitecap_protocol:request(Rest1),
+    ?assertMatch(#whitecap_req {path = <<"/b">>,
+        headers = [<<"Host: x">>]}, Req2).
+
+no_headers_partial_test() ->
+    ?assertEqual({error, not_enough_data},
+        whitecap_protocol:request(<<"GET / HTTP/1.1\r\n\r">>)).
+
 partial_request_line_test() ->
     ?assertEqual({error, not_enough_data},
         whitecap_protocol:request(<<"GET /">>)).

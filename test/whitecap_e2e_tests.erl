@@ -12,6 +12,7 @@ e2e_test_() ->
         [
             {"GET returns 200", fun get_returns_200/0},
             {"HEAD returns 200", fun head_returns_200/0},
+            {"GET without headers returns 200", fun get_without_headers/0},
             {"POST with body returns 200", fun post_with_body/0},
             {"Pipelined requests both answered",
                 fun pipelined_requests/0},
@@ -39,6 +40,10 @@ stop(_) ->
 
 get_returns_200() ->
     {ok, Resp} = req(<<"GET / HTTP/1.1\r\nHost: x\r\n\r\n">>),
+    ?assertMatch(<<"HTTP/1.1 200 OK", _/binary>>, Resp).
+
+get_without_headers() ->
+    {ok, Resp} = req(<<"GET / HTTP/1.1\r\n\r\n">>),
     ?assertMatch(<<"HTTP/1.1 200 OK", _/binary>>, Resp).
 
 head_returns_200() ->
