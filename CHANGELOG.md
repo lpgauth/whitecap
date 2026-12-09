@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- `max_connections` config (default `infinity`): the number of
+  connections served at once across all listeners. Past it, an accepted
+  socket is closed without a response and
+  `[whitecap, connections, max_connections]` fires.
+  `whitecap:connections/0` returns the current count.
+- `whitecap_handler:response/4` takes the request's verb, so a response
+  to `HEAD` leaves the body out.
+
+### Changed
+
+- Connection workers no longer force a garbage collection after a
+  response once their heap passes 64K words (added in 0.1.6). ERTS
+  sends a collection to a dirty CPU scheduler based on the words it
+  will scan, not the allocated heap, so the check fired after every
+  request with mid-sized handlers while no collection was close to
+  going dirty, and forcing it made the next request regrow the heap
+  through many small collections. Keep-alive throughput with such a
+  handler goes from 8.1k to 12.3k req/s; small handlers are unchanged.
+- A body is read with one exact-length `recv` up to 256 KiB; past that,
+  each read asks for no more than the body bytes already received.
+- The acceptor sleeps 100 ms after an `emfile`, `enfile`, `enobufs` or
+  `enomem` accept error instead of retrying at once.
+- `include/whitecap.hrl` no longer defines the `?APP` and `?CHILD`
+  macros, which clashed with a user module's own.
+- Headers are split with `binary:split/3` and `[global]`, 29-35%
+  faster at 5 or 6 headers on OTP 29.
+
+### Fixed
+
+- A request without headers (`GET / HTTP/1.1\r\n\r\n`) waited for
+  more data until `request_timeout`, and a request pipelined after it
+  was parsed as its headers.
+- A client could make the VM allocate its claimed `Content-Length` in
+  one read (1 TB in a test), and a failed allocation aborts the VM.
+- A status code without a built-in reason phrase, such as 201 or 503,
+  crashed the connection. It is now sent with an empty reason phrase.
+- The handler's body was sent after `HEAD` and on 1xx, 204 and 304
+  responses, where clients don't read it, corrupting the next response
+  on the connection. 1xx responses also no longer carry
+  `Content-Length`.
+- With descriptors exhausted, the acceptor retried a failing accept
+  in a tight loop (1.7M errors in 2 seconds, each logged).
+
 ## 0.2.0
 
 ### Changed
