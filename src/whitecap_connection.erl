@@ -76,6 +76,8 @@ close(Socket, KeepAlive, Timestamp) ->
 duration(Timestamp) ->
     erlang:convert_time_unit(os:system_time() - Timestamp, native, microsecond).
 
+parse_requests(<<>>, undefined, Received, State, N, Opts) ->
+    recv_loop(<<>>, undefined, Received, State, N, Opts);
 parse_requests(Data, Req, Received, #state {
         bin_patterns = BinPatterns,
         handler_timeout = HandlerTimeout,
