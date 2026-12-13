@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+### Changed
+
+- The request head is split one window at a time, with one global
+  `binary:split/3` per window, instead of a split for the request
+  line, a `CRLFCRLF` search and a global split. On OTP 29 a `POST`
+  with a JSON body takes 32% less time to parse at 3 headers and 37%
+  less at 8, and a `GET` with a 2 KB head 59% less. Pipelined small
+  `GET`s take about 4% more, and a `POST` whose body is made of short
+  CRLF-terminated lines about 2% more.
+- A connection whose buffer is empty after a response goes back to
+  `recv` without a call to the parser.
+
 ## 0.3.0
 
 ### Added
